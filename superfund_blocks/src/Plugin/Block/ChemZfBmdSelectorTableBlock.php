@@ -102,6 +102,22 @@ class ChemZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInterf
   }
 
   /**
+   * Rounds a number to 3 significant figures (e.g. 0.012345 -> 0.0123,
+   * 1234.5 -> 1230), or returns 'NA' when it isn't numeric.
+   */
+  protected function sigFigs($value, int $figures = 3): string {
+    if (!is_numeric($value)) {
+      return 'NA';
+    }
+    $value = (float) $value;
+    if ($value == 0.0) {
+      return '0';
+    }
+    $decimals = $figures - 1 - (int) floor(log10(abs($value)));
+    return (string) round($value, $decimals);
+  }
+
+  /**
    * Builds a numeric value cell (AUC/BMD10/BMD50).
    *
    * @param string $text
@@ -244,11 +260,11 @@ class ChemZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInterf
 
       $has_data = !empty($row->data_present);
 
-      $max_dose = is_numeric($row->Max_Dose) ? round((float) $row->Max_Dose, 2) : NULL;
+      // Values are shown to 3 significant figures: the AUC, and BMD over the
+      // max dose for BMD10/BMD50 (e.g. 1.23/50).
+      $max_dose = $this->sigFigs($row->Max_Dose);
 
-      // Cells show the same values the old bar tooltips did: the raw AUC, and
-      // BMD (rounded to 4 places) over the max dose for BMD10/BMD50.
-      $auc_html = is_numeric($row->AUC) ? $this->valueTextHtml((string) $row->AUC) : 'NA';
+      $auc_html = is_numeric($row->AUC) ? $this->valueTextHtml($this->sigFigs($row->AUC)) : 'NA';
 
       // A missing BMD10/BMD50 only means "No model found" when the endpoint
       // actually has an AUC; with no AUC there's no analysis at all, so it's
@@ -257,14 +273,14 @@ class ChemZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInterf
 
       $bmd10_html = is_numeric($row->BMD10)
         ? $this->valueTextHtml(
-            round((float) $row->BMD10, 4) . '/' . ($max_dose ?? 'NA'),
+            $this->sigFigs($row->BMD10) . '/' . $max_dose,
             $this->bmdFlagLabel($row->BMD10_Flag ?? NULL, 'BMD10')
           )
         : $missing_bmd_text;
 
       $bmd50_html = is_numeric($row->BMD50)
         ? $this->valueTextHtml(
-            round((float) $row->BMD50, 4) . '/' . ($max_dose ?? 'NA'),
+            $this->sigFigs($row->BMD50) . '/' . $max_dose,
             $this->bmdFlagLabel($row->BMD50_Flag ?? NULL, 'BMD50')
           )
         : $missing_bmd_text;
@@ -308,7 +324,10 @@ class ChemZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInterf
     // Red dot next to a BMD10/BMD50 value, shown when that endpoint's analysis
     // is flagged as failed. Injected here (rather than relying on sitewide
     // CSS) since .value-text-flag doesn't exist outside this block.
-    $css = ".value-text-flag {"
+    // The AUC/BMD cells are wrapped in the row's click link, which the theme
+    // underlines; only the endpoint name (first column) should be underlined.
+    $css = "#endpoint-table td:not(:first-child) a.endpoint-select { text-decoration: none !important; }"
+      . ".value-text-flag {"
       . 'display: inline-block;'
       . 'vertical-align: super;'
       . 'margin-left: 4px;'
