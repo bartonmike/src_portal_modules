@@ -98,26 +98,24 @@ class EnvSampZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInt
   }
 
   /**
-   * Builds a value-bar cell (AUC/BMD10/BMD50), or an "NA" cell.
+   * Builds a numeric value cell (AUC/BMD10/BMD50).
    *
+   * @param string $text
+   *   The value to display (e.g. "0.1234" or "1.5/50").
    * @param string|null $flag_label
    *   Tooltip text for a failed-analysis indicator (e.g. "Failed BMD10
    *   Analysis"), or NULL to show no indicator.
    */
-  protected function valueBarHtml($value, string $tooltip, ?string $flag_label = NULL): string {
-    if (is_null($value) || !is_numeric($value)) {
-      return 'NA';
-    }
-    $safe_value   = htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $safe_tooltip = htmlspecialchars($tooltip, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+  protected function valueTextHtml(string $text, ?string $flag_label = NULL): string {
+    $safe_text = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
     $flag_html = '';
     if ($flag_label !== NULL) {
       $safe_flag_label = htmlspecialchars($flag_label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-      $flag_html = "<span class='value-bar-flag' title=\"{$safe_flag_label}\"></span>";
+      $flag_html = "<span class='value-text-flag' title=\"{$safe_flag_label}\"></span>";
     }
 
-    return "<div class='value-bar' data-value=\"{$safe_tooltip}\"><div class='bar-fill' style='--value: {$safe_value};'></div>{$flag_html}</div>";
+    return "<span class='value-text'>{$safe_text}</span>{$flag_html}";
   }
 
   /**
@@ -246,22 +244,28 @@ class EnvSampZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInt
 
       $max_dose = is_numeric($row->Max_Dose) ? round((float) $row->Max_Dose, 2) : NULL;
 
-      $auc_html = $this->valueBarHtml($row->AUC, (string) $row->AUC);
+      // Cells show the same values the old bar tooltips did: the raw AUC, and
+      // BMD (rounded to 4 places) over the max dose for BMD10/BMD50.
+      $auc_html = is_numeric($row->AUC) ? $this->valueTextHtml((string) $row->AUC) : 'NA';
 
       // A missing BMD10/BMD50 only means "No model found" when the endpoint
       // actually has an AUC; with no AUC there's no analysis at all, so it's
       // plain NA across the row.
       $missing_bmd_text = is_numeric($row->AUC) ? 'No model found' : 'NA';
 
-      $bmd10_tooltip = is_numeric($row->BMD10) ? round((float) $row->BMD10, 4) . '/' . ($max_dose ?? 'NA') : '';
-      $bmd10_value = (is_numeric($row->BMD10) && $max_dose) ? min(1, (float) $row->BMD10 / $max_dose) : NULL;
-      $bmd10_flag_label = $this->bmdFlagLabel($row->BMD10_Flag ?? NULL, 'BMD10');
-      $bmd10_html = is_null($bmd10_value) ? $missing_bmd_text : $this->valueBarHtml($bmd10_value, $bmd10_tooltip, $bmd10_flag_label);
+      $bmd10_html = is_numeric($row->BMD10)
+        ? $this->valueTextHtml(
+            round((float) $row->BMD10, 4) . '/' . ($max_dose ?? 'NA'),
+            $this->bmdFlagLabel($row->BMD10_Flag ?? NULL, 'BMD10')
+          )
+        : $missing_bmd_text;
 
-      $bmd50_tooltip = is_numeric($row->BMD50) ? round((float) $row->BMD50, 4) . '/' . ($max_dose ?? 'NA') : '';
-      $bmd50_value = (is_numeric($row->BMD50) && $max_dose) ? min(1, (float) $row->BMD50 / $max_dose) : NULL;
-      $bmd50_flag_label = $this->bmdFlagLabel($row->BMD50_Flag ?? NULL, 'BMD50');
-      $bmd50_html = is_null($bmd50_value) ? $missing_bmd_text : $this->valueBarHtml($bmd50_value, $bmd50_tooltip, $bmd50_flag_label);
+      $bmd50_html = is_numeric($row->BMD50)
+        ? $this->valueTextHtml(
+            round((float) $row->BMD50, 4) . '/' . ($max_dose ?? 'NA'),
+            $this->bmdFlagLabel($row->BMD50_Flag ?? NULL, 'BMD50')
+          )
+        : $missing_bmd_text;
 
       $endpoint_html = $has_data ? '<u>' . $endpoint_name . '</u>' : $endpoint_name;
 
@@ -299,15 +303,13 @@ class EnvSampZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInt
       . '</table><br />'
       . $descriptor;
 
-    // Red dot in the top-right corner of a value-bar, shown when that
-    // endpoint's BMD10/BMD50 analysis is flagged as failed. Injected here
-    // (rather than relying on sitewide CSS) since .value-bar-flag doesn't
-    // exist outside this block.
-    $css = ".value-bar { position: relative; }"
-      . ".value-bar-flag {"
-      . 'position: absolute;'
-      . 'top: -4px;'
-      . 'right: -4px;'
+    // Red dot next to a BMD10/BMD50 value, shown when that endpoint's analysis
+    // is flagged as failed. Injected here (rather than relying on sitewide
+    // CSS) since .value-text-flag doesn't exist outside this block.
+    $css = ".value-text-flag {"
+      . 'display: inline-block;'
+      . 'vertical-align: super;'
+      . 'margin-left: 4px;'
       . 'width: 8px;'
       . 'height: 8px;'
       . 'border-radius: 50%;'
@@ -350,10 +352,8 @@ JS;
     return [
       '#type'     => 'markup',
       // Markup::create() marks $html as already-safe so Drupal skips its
-      // Xss::filterAdmin() pass, which strips every inline style="..."
-      // attribute — including the --value one the bars are sized by. Every
-      // dynamic value in $html is escaped above, so nothing unescaped goes
-      // through.
+      // Xss::filterAdmin() pass. Every dynamic value in $html is escaped
+      // above, so nothing unescaped goes through.
       '#markup'   => Markup::create($html),
       '#attached' => [
         'html_head' => [
