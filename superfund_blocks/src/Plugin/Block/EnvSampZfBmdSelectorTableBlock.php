@@ -117,7 +117,7 @@ class EnvSampZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInt
    * Builds a numeric value cell (AUC/BMD10/BMD50).
    *
    * @param string $text
-   *   The value to display (e.g. "0.1234" or "1.5/50").
+   *   The value to display (e.g. "0.123").
    * @param string|null $flag_label
    *   Tooltip text for a failed-analysis indicator (e.g. "Failed BMD10
    *   Analysis"), or NULL to show no indicator.
@@ -258,10 +258,7 @@ class EnvSampZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInt
 
       $has_data = !empty($row->data_present);
 
-      // Values are shown to 3 significant figures: the AUC, and BMD over the
-      // max dose for BMD10/BMD50 (e.g. 1.23/50).
-      $max_dose = $this->sigFigs($row->Max_Dose);
-
+      // AUC and BMD10/BMD50 values are shown to 3 significant figures.
       $auc_html = is_numeric($row->AUC) ? $this->valueTextHtml($this->sigFigs($row->AUC)) : 'NA';
 
       // A missing BMD10/BMD50 only means "No model found" when the endpoint
@@ -271,14 +268,14 @@ class EnvSampZfBmdSelectorTableBlock extends BlockBase implements BlockPluginInt
 
       $bmd10_html = is_numeric($row->BMD10)
         ? $this->valueTextHtml(
-            $this->sigFigs($row->BMD10) . '/' . $max_dose,
+            $this->sigFigs($row->BMD10),
             $this->bmdFlagLabel($row->BMD10_Flag ?? NULL, 'BMD10')
           )
         : $missing_bmd_text;
 
       $bmd50_html = is_numeric($row->BMD50)
         ? $this->valueTextHtml(
-            $this->sigFigs($row->BMD50) . '/' . $max_dose,
+            $this->sigFigs($row->BMD50),
             $this->bmdFlagLabel($row->BMD50_Flag ?? NULL, 'BMD50')
           )
         : $missing_bmd_text;
