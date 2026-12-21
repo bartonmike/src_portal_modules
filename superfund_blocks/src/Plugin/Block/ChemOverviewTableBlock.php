@@ -67,6 +67,14 @@ class ChemOverviewTableBlock extends BlockBase implements BlockPluginInterface, 
         vc.PREFERRED_NAME   AS chemical_name,
         vc.cas_number       AS cas_number,
         vc.chemical_class   AS chemical_class,
+        vc.DTXSID           AS dtxsid,
+        vc.PUBCHEM_CID      AS pubchem_cid,
+        vc.INCHIKEY         AS inchikey,
+        vc.IUPAC            AS iupac,
+        vc.SMILES           AS smiles,
+        vc.MOLECULAR_FORMULA AS molecular_formula,
+        vc.Number_Rings     AS number_rings,
+        vc.Chemical_Groups  AS chemical_groups,
         COALESCE(sc.sample_count, 0) AS sample_count,
         CONCAT_WS(',',
           CASE WHEN COALESCE(zf.zf_count, 0) > 0 THEN 'ZF' END,
@@ -107,8 +115,47 @@ class ChemOverviewTableBlock extends BlockBase implements BlockPluginInterface, 
     // -------------------------------------------------------------------------
     // 2. Build the table.
     // -------------------------------------------------------------------------
+    $esc = static fn($value): string => htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+    // Missing values (real NULL, empty, or the literal string "NULL" the
+    // import stores) show as "Unknown" in the details panel.
+    $detail_value = static function ($value) use ($esc): string {
+      $value = trim((string) ($value ?? ''));
+      return ($value === '' || strcasecmp($value, 'NULL') === 0) ? 'Unknown' : $esc($value);
+    };
+
     $body_rows = [];
     foreach ($rows as $row) {
+      // Collapsible "more details" panel under the chemical name. It's a
+      // native <details>/<summary> (no JS needed, and allowed through
+      // Drupal's markup filter). Its text is part of the cell, so the
+      // table's search box matches these fields even while collapsed.
+      $formula_html = $detail_value($row->molecular_formula);
+      if ($formula_html !== 'Unknown') {
+        $formula_html = preg_replace('/(\d+)/', '<sub>$1</sub>', $formula_html);
+      }
+      $details = [
+        'DTXSID'            => $detail_value($row->dtxsid),
+        'PubChem ID'        => $detail_value($row->pubchem_cid),
+        'InChIKey'          => $detail_value($row->inchikey),
+        'IUPAC'             => $detail_value($row->iupac),
+        'SMILES'            => $detail_value($row->smiles),
+        'Molecular Formula' => $formula_html,
+        'Chemical Class'    => $detail_value($row->chemical_class),
+        'Number of Rings'   => $detail_value($row->number_rings),
+        'Chemical Groups'   => $detail_value($row->chemical_groups),
+      ];
+      $details_items = '';
+      foreach ($details as $label => $value_html) {
+        // Spaces between items keep the search text from running labels and
+        // values together (e.g. "DTXSIDDTXSID7020182").
+        $details_items .= "<dt>{$label}</dt> <dd>{$value_html}</dd> ";
+      }
+      $details_html = "<details class='chem-details'>"
+        . "<summary><span class='chem-details-show'>Show more details</span><span class='chem-details-hide'>Hide details</span></summary>"
+        . "<dl>{$details_items}</dl>"
+        . '</details>';
+
       // Link by the human-readable CAS number when available, falling back
       // to the internal Chemical_ID for the rare chemical without one.
       $chemical_link_url = !empty($row->cas_number)
@@ -121,7 +168,8 @@ class ChemOverviewTableBlock extends BlockBase implements BlockPluginInterface, 
       $endpoints_esc      = htmlspecialchars($row->data_flags ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
       $body_rows[] = "<tr>"
-        . "<td><a href='{$chemical_link_url}'>{$chemical_name_esc}</a></td>"
+        // data-order keeps the column sorting by name alone, not the details text.
+        . "<td data-order='{$chemical_name_esc}'><a href='{$chemical_link_url}'>{$chemical_name_esc}</a>{$details_html}</td>"
         . "<td>{$cas_number_esc}</td>"
         . "<td>{$chemical_class_esc}</td>"
         . "<td>{$sample_count_esc}</td>"
@@ -152,6 +200,17 @@ class ChemOverviewTableBlock extends BlockBase implements BlockPluginInterface, 
     //    expected to be loaded as a sitewide library rather than by this
     //    block.
     // -------------------------------------------------------------------------
+    // Styling for the details panel. Goes in html_head since #markup is run
+    // through Xss::filterAdmin(), which strips <style> tags.
+    $css = '.chem-details{margin-top:4px;font-size:0.85em;}'
+      . '.chem-details summary{cursor:pointer;color:#555;}'
+      . '.chem-details .chem-details-hide{display:none;}'
+      . '.chem-details[open] .chem-details-show{display:none;}'
+      . '.chem-details[open] .chem-details-hide{display:inline;}'
+      . '.chem-details dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:6px 0 0;}'
+      . '.chem-details dt{font-weight:bold;}'
+      . '.chem-details dd{margin:0;overflow-wrap:anywhere;}';
+
     $js = <<<JS
 (function init() {
   // Wait for the full document parse to finish, not just for the <table>
@@ -338,6 +397,14 @@ JS;
               '#attributes' => ['src' => 'https://cdn.datatables.net/2.3.2/js/dataTables.js'],
             ],
             'datatables_js_cdn_chem_overview_table',
+          ],
+          [
+            [
+              '#type'  => 'html_tag',
+              '#tag'   => 'style',
+              '#value' => $css,
+            ],
+            'superfund_chem_overview_table_style',
           ],
           [
             [
