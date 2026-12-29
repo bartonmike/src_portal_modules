@@ -12,9 +12,10 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * Provides a Transcriptomics Overview Table block.
  *
  * Lists every transcriptomic study (row of superfund_transcriptomics) with
- * its comparison id, chemical, CAS number, concentration, timepoint, model
+ * its comparison id, chemical, CAS number, chemical class (from
+ * view_chemicals, joined on Chemical_ID), concentration, timepoint, model
  * system, and GEO accession (linked to its NCBI GEO page), in a DataTable
- * with column-filter dropdowns for Timepoint and Model System.
+ * with in-column dropdown filters for Chemical Class and Model System.
  *
  * @Block(
  *   id = "superfund_blocks_transcriptomics_overview_table",
@@ -77,18 +78,21 @@ class TranscriptomicsOverviewTableBlock extends BlockBase implements BlockPlugin
    */
   public function build(): array {
     // -------------------------------------------------------------------------
-    // 1. Fetch every transcriptomic study.
+    // 1. Fetch every transcriptomic study, with its chemical class from
+    //    view_chemicals.
     // -------------------------------------------------------------------------
     $sql = "SELECT
         st.Comparison_ID  AS comparison_id,
         st.Chemical_ID    AS chemical_id,
         st.Chemical_Name  AS chemical_name,
         st.CAS_Number     AS cas_number,
+        vc.chemical_class AS chemical_class,
         st.Concentration  AS concentration,
         st.Timepoint      AS timepoint,
         st.Model_System   AS model_system,
         st.GEO_Accession  AS geo_accession
       FROM superfund_transcriptomics st
+      LEFT JOIN view_chemicals vc ON vc.Chemical_ID = st.Chemical_ID
       ORDER BY st.Comparison_ID";
 
     $rows = $this->database->query($sql)->fetchAll();
@@ -123,10 +127,14 @@ class TranscriptomicsOverviewTableBlock extends BlockBase implements BlockPlugin
           . rawurlencode($geo_accession) . "'>" . $this->esc($geo_accession) . '</a>';
       }
 
+      // Missing classes are labeled "Unclassified", matching the pie chart.
+      $chemical_class = $this->valueOf($row->chemical_class) ?? 'Unclassified';
+
       $body_rows[] = '<tr>'
         . '<td>' . $this->esc($this->valueOf($row->comparison_id) ?? '') . '</td>'
         . "<td data-order='" . $this->esc($chemical_name ?? '') . "'>{$chemical_name_html}</td>"
         . '<td>' . ($has_real_cas ? $this->esc($cas_number) : 'Unknown') . '</td>'
+        . '<td>' . $this->esc($chemical_class) . '</td>'
         . '<td>' . $this->esc($this->valueOf($row->concentration) ?? 'Unknown') . '</td>'
         . '<td>' . $this->esc($this->valueOf($row->timepoint) ?? 'Unknown') . '</td>'
         . '<td>' . $this->esc($model_system !== NULL ? ucfirst($model_system) : 'Unknown') . '</td>'
@@ -141,32 +149,21 @@ class TranscriptomicsOverviewTableBlock extends BlockBase implements BlockPlugin
       . '<th>Comparison ID</th>'
       . '<th>Chemical Name</th>'
       . '<th>CAS Number</th>'
+      . '<th>Chemical Class</th>'
       . '<th>Concentration</th>'
       . '<th>Timepoint</th>'
       . '<th>Model System</th>'
       . '<th>GEO Accession</th>'
       . '</tr>'
+      . "<tr class='filters'><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th></tr>"
       . '</thead>'
       . '<tbody>' . implode('', $body_rows) . '</tbody>'
       . '</table>';
 
     // -------------------------------------------------------------------------
-    // 3. Filter panel styling. Goes in html_head since #markup is run through
-    //    Xss::filterAdmin(), which strips <style> tags.
-    // -------------------------------------------------------------------------
-    $css = '.transcriptomics-filters{background:#f7f7f7;border:1px solid #ddd;border-radius:6px;padding:12px 14px;margin-bottom:16px;}'
-      . '.transcriptomics-filters-row{display:flex;flex-wrap:wrap;gap:12px;}'
-      . '.transcriptomics-filter{display:flex;flex-direction:column;min-width:120px;}'
-      . '.transcriptomics-filter-wide{min-width:300px;}'
-      . '.transcriptomics-filter label{font-weight:bold;font-size:0.85em;margin-bottom:4px;}'
-      . '.transcriptomics-filter select{padding:4px 6px;}'
-      . '.transcriptomics-clear-filters{margin-top:10px;background:#d83f0b;color:#fff;border:0;border-radius:4px;padding:6px 14px;cursor:pointer;}'
-      . '.transcriptomics-clear-filters:hover{background:#b53309;}';
-
-    // -------------------------------------------------------------------------
-    // 4. DataTables init + a dropdown filter panel above the table, one
-    //    dropdown per column (except Comparison ID). The panel is built in JS
-    //    because Drupal's markup filter strips <select>/<label>/<button>.
+    // 3. DataTables init — in-column dropdown filters for Chemical Class
+    //    (col 3) and Model System (col 6), same pattern as the chemical
+    //    overview table.
     // -------------------------------------------------------------------------
     $js = <<<JS
 (function init() {
@@ -182,21 +179,8 @@ class TranscriptomicsOverviewTableBlock extends BlockBase implements BlockPlugin
     return;
   }
 
-  // Column index -> filter label. Chemical Name gets a wider dropdown.
-  var filters = [
-    { col: 1, label: 'Chemical Name', wide: true },
-    { col: 2, label: 'CAS Number' },
-    { col: 3, label: 'Concentration' },
-    { col: 4, label: 'Timepoint' },
-    { col: 5, label: 'Model System' },
-    { col: 6, label: 'GEO Accession' },
-  ];
-
-  function cellText(html) {
-    var tmp = document.createElement('div');
-    tmp.innerHTML = html;
-    return (tmp.textContent || tmp.innerText || '').trim();
-  }
+  var CLASS_COL        = 3;
+  var MODEL_SYSTEM_COL = 6;
 
   // Escapes regex special characters so values match literally. Uses a
   // replacer function rather than '\$&' — this site's rendering pipeline
@@ -209,97 +193,56 @@ class TranscriptomicsOverviewTableBlock extends BlockBase implements BlockPlugin
 
   new DataTable('#transcriptomics_table', {
     pageLength: 20,
+    orderCellsTop: true,
     initComplete: function () {
       var api = this.api();
-      var wrapper = document.getElementById('transcriptomics_table_wrapper');
 
-      var panel = document.createElement('div');
-      panel.className = 'transcriptomics-filters';
-      var row = document.createElement('div');
-      row.className = 'transcriptomics-filters-row';
-      panel.appendChild(row);
+      [CLASS_COL, MODEL_SYSTEM_COL].forEach(function (colIdx) {
+        var column = api.column(colIdx);
 
-      var selects = [];
-
-      filters.forEach(function (f) {
-        var column = api.column(f.col);
-
-        var group = document.createElement('div');
-        group.className = 'transcriptomics-filter' + (f.wide ? ' transcriptomics-filter-wide' : '');
-
-        var selectId = 'transcriptomics-filter-' + f.col;
-        var label = document.createElement('label');
-        label.htmlFor = selectId;
-        label.textContent = f.label;
+        var cell = document.querySelector(
+          '#transcriptomics_table thead tr.filters th:nth-child(' + (colIdx + 1) + ')'
+        );
+        cell.replaceChildren();
 
         var select = document.createElement('select');
-        select.id = selectId;
-        select.add(new Option('All', ''));
+        select.id = 'transcriptomics-table-filter-' + colIdx;
+        select.add(new Option(''));
+        select.style.width = '100%';
+        cell.appendChild(select);
 
-        // Unique cell text for this column, sorted naturally so numbers
-        // order correctly (e.g. "2 uM" before "10 uM").
-        var seen = {};
-        var values = [];
-        column.data().each(function (d) {
-          var text = cellText(d);
-          // Nested ifs rather than a double ampersand (see escapeRegex).
-          if (text !== '') {
-            if (!seen[text]) {
-              seen[text] = true;
-              values.push(text);
-            }
-          }
-        });
-        values.sort(function (a, b) {
-          return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-        });
-        values.forEach(function (text) {
-          select.add(new Option(text, text));
-        });
-
-        // Exact match on the cell's text; "All" clears this column's filter.
         select.addEventListener('change', function () {
-          var value = this.value;
-          column.search(value === '' ? '' : '^' + escapeRegex(value) + '$', { regex: true, smart: false }).draw();
+          column.search(this.value, { exact: true }).draw();
         });
 
-        group.appendChild(label);
-        group.appendChild(select);
-        row.appendChild(group);
-        selects.push(select);
+        column
+          .data()
+          .unique()
+          .sort()
+          .each(function (d) {
+            var tmp = document.createElement('div');
+            tmp.innerHTML = d;
+            var text = tmp.textContent || tmp.innerText || '';
+            select.add(new Option(text, text));
+          });
       });
-
-      var clearButton = document.createElement('button');
-      clearButton.type = 'button';
-      clearButton.className = 'transcriptomics-clear-filters';
-      clearButton.textContent = 'Clear Filters';
-      clearButton.addEventListener('click', function () {
-        selects.forEach(function (select) {
-          select.value = '';
-        });
-        api.columns().search('');
-        api.draw();
-      });
-      panel.appendChild(clearButton);
-
-      wrapper.parentNode.insertBefore(panel, wrapper);
 
       // Exposed so the Studies by Species bar chart (a separate block) can
       // filter this table when a bar is clicked. A bar is a base species
       // (e.g. "D. rerio") covering its variants ("D. rerio - WFIKKN1
       // Mutant"), so this matches the species with or without a " - ..."
-      // suffix. The Model System dropdown is set to "All" since the filter
+      // suffix. The Model System dropdown is reset to blank since the filter
       // can span several of its values.
       window.superfundBlocks = window.superfundBlocks || {};
       window.superfundBlocks.filterTranscriptomicsTableBySpecies = function (species) {
-        var modelSystemSelect = document.getElementById('transcriptomics-filter-5');
-        if (modelSystemSelect) {
-          modelSystemSelect.value = '';
+        var select = document.getElementById('transcriptomics-table-filter-' + MODEL_SYSTEM_COL);
+        if (select) {
+          select.value = '';
         }
-        api.column(5)
+        api.column(MODEL_SYSTEM_COL)
           .search('^' + escapeRegex(species) + '( - .*)?$', { regex: true, smart: false, caseInsensitive: true })
           .draw();
-        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('transcriptomics_table').scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
     },
   });
@@ -339,14 +282,6 @@ JS;
               '#attributes' => ['src' => 'https://cdn.datatables.net/2.3.2/js/dataTables.js'],
             ],
             'datatables_js_cdn_transcriptomics_overview_table',
-          ],
-          [
-            [
-              '#type'  => 'html_tag',
-              '#tag'   => 'style',
-              '#value' => $css,
-            ],
-            'superfund_transcriptomics_overview_table_style',
           ],
           [
             [
