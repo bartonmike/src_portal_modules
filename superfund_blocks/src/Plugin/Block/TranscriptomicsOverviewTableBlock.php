@@ -283,6 +283,24 @@ class TranscriptomicsOverviewTableBlock extends BlockBase implements BlockPlugin
       panel.appendChild(clearButton);
 
       wrapper.parentNode.insertBefore(panel, wrapper);
+
+      // Exposed so the Studies by Species bar chart (a separate block) can
+      // filter this table when a bar is clicked. A bar is a base species
+      // (e.g. "D. rerio") covering its variants ("D. rerio - WFIKKN1
+      // Mutant"), so this matches the species with or without a " - ..."
+      // suffix. The Model System dropdown is set to "All" since the filter
+      // can span several of its values.
+      window.superfundBlocks = window.superfundBlocks || {};
+      window.superfundBlocks.filterTranscriptomicsTableBySpecies = function (species) {
+        var modelSystemSelect = document.getElementById('transcriptomics-filter-5');
+        if (modelSystemSelect) {
+          modelSystemSelect.value = '';
+        }
+        api.column(5)
+          .search('^' + escapeRegex(species) + '( - .*)?$', { regex: true, smart: false, caseInsensitive: true })
+          .draw();
+        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
     },
   });
 })();

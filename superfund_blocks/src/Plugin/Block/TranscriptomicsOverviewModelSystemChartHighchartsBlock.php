@@ -66,16 +66,18 @@ class TranscriptomicsOverviewModelSystemChartHighchartsBlock extends BlockBase i
    */
   public function build(): array {
     // -------------------------------------------------------------------------
-    // 1. Count studies (one per row) per model system.
+    // 1. Count studies (one per row) per species. Variants are binned with
+    //    their base species by taking the part before " - ", e.g.
+    //    "D. rerio - WFIKKN1 Mutant" -> "D. rerio", "HBEC - Air" -> "HBEC".
     // -------------------------------------------------------------------------
     $sql = "SELECT
-        st.Model_System AS model_system,
+        TRIM(SUBSTRING_INDEX(st.Model_System, ' - ', 1)) AS model_system,
         COUNT(*) AS count
       FROM superfund_transcriptomics st
       WHERE st.Model_System IS NOT NULL
         AND TRIM(st.Model_System) != ''
         AND UPPER(TRIM(st.Model_System)) != 'NULL'
-      GROUP BY st.Model_System
+      GROUP BY model_system
       ORDER BY count DESC";
 
     $rows = $this->database->query($sql)->fetchAll();
@@ -87,8 +89,7 @@ class TranscriptomicsOverviewModelSystemChartHighchartsBlock extends BlockBase i
     $categories = [];
     $values     = [];
     foreach ($rows as $row) {
-      // Capitalize the first letter for display (e.g. "zebrafish" -> "Zebrafish").
-      $categories[] = ucfirst((string) $row->model_system);
+      $categories[] = (string) $row->model_system;
       $values[]     = (int) $row->count;
     }
 
@@ -102,11 +103,11 @@ class TranscriptomicsOverviewModelSystemChartHighchartsBlock extends BlockBase i
     //    - Chart init JS lives in an inline script that polls for readiness.
     // -------------------------------------------------------------------------
     $descriptor = "<div class='transcriptomics-overview-model-system-highcharts element-descriptor'>"
-      . "<strong>Transcriptomic Studies:</strong> The number of transcriptomic studies "
-      . "(chemical exposure comparisons) performed in each model system."
+      . "<strong>Species:</strong> Total number of transcriptomics studies (control + experimental groups) "
+      . "per model organism. Click a bar or use the table below to explore individual studies."
       . "</div>";
 
-    $html = "<h2>Transcriptomic Studies</h2>"
+    $html = "<h2>Studies by Species</h2>"
       . "<div id='{$chart_id}' class='highcharts-light' style='width:100%;height:400px;'></div>"
       . $descriptor;
 
@@ -128,17 +129,19 @@ class TranscriptomicsOverviewModelSystemChartHighchartsBlock extends BlockBase i
     },
     title: { text: '' },
     subtitle: { text: '' },
+    // Horizontal bar chart: xAxis is the vertical category axis, yAxis the
+    // horizontal value axis.
     xAxis: {
       categories: settings.categories,
-      title: { text: null },
+      title: { text: 'Model System' },
     },
     yAxis: {
       min: 0,
       allowDecimals: false,
-      title: { text: 'Number of Studies' },
+      title: { text: 'Total Measurements' },
     },
     tooltip: {
-      pointFormat: '<b>{point.y}</b> studies',
+      pointFormat: '<b>{point.y}</b>',
     },
     legend: {
       enabled: false,
@@ -147,15 +150,29 @@ class TranscriptomicsOverviewModelSystemChartHighchartsBlock extends BlockBase i
       filename: 'transcriptomics-overview-model-system',
       csv: {
         columnHeaderFormatter: function (item, key) {
-          return key === 'y' ? 'Number of Studies' : 'Model System';
+          return key === 'y' ? 'Total Measurements' : 'Model System';
         },
       },
     },
     plotOptions: {
       bar: {
         color: settings.color,
+        cursor: 'pointer',
         dataLabels: {
           enabled: true,
+        },
+        point: {
+          events: {
+            // Clicking a bar filters the transcriptomics table (a separate
+            // block) to that species and its variants, if it's on the page.
+            click: function () {
+              if (window.superfundBlocks) {
+                if (window.superfundBlocks.filterTranscriptomicsTableBySpecies) {
+                  window.superfundBlocks.filterTranscriptomicsTableBySpecies(this.category);
+                }
+              }
+            },
+          },
         },
       },
       series: {

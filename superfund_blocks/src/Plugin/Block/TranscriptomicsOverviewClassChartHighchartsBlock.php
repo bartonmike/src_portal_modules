@@ -60,7 +60,7 @@ class TranscriptomicsOverviewClassChartHighchartsBlock extends BlockBase impleme
    */
   public function build(): array {
     // -------------------------------------------------------------------------
-    // 1. Count distinct transcriptomics chemicals per chemical class. Missing
+    // 1. Count transcriptomics studies (rows) per chemical class. Missing
     //    classes (no view_chemicals match, NULL, empty, or the literal string
     //    "NULL") are grouped as "Unclassified".
     // -------------------------------------------------------------------------
@@ -72,7 +72,7 @@ class TranscriptomicsOverviewClassChartHighchartsBlock extends BlockBase impleme
           THEN 'Unclassified'
           ELSE vc.chemical_class
         END AS class,
-        COUNT(DISTINCT st.Chemical_ID) AS count
+        COUNT(st.Chemical_ID) AS count
       FROM superfund_transcriptomics st
       LEFT JOIN view_chemicals vc ON vc.Chemical_ID = st.Chemical_ID
       GROUP BY class
@@ -102,13 +102,13 @@ class TranscriptomicsOverviewClassChartHighchartsBlock extends BlockBase impleme
     //    - Chart init JS lives in an inline script that polls for readiness.
     // -------------------------------------------------------------------------
     $descriptor = "<div class='transcriptomics-overview-class-highcharts element-descriptor'>"
-      . "The count of chemicals with transcriptomic studies per category. "
-      . "PFAS = per- and polyfluoroalkyl substances, colloquially known as \"forever chemicals\". "
-      . "PAH = polycyclic aromatic hydrocarbons, formed during incomplete burning. "
-      . "PCB = polychlorinated biphenyls, a group of synthetic and toxic chlorinated hydrocarbon chemicals."
+      . "Distribution of chemical classes across all transcriptomics studies. "
+      . "PAH = polycyclic aromatic hydrocarbons. "
+      . "PFAS = per- and polyfluoroalkyl substances. "
+      . "PBDE = polybrominated diphenyl ethers."
       . "</div>";
 
-    $html = "<h2>Chemicals Studied</h2>"
+    $html = "<h2>Chemical Classes Studied</h2>"
       . "<div id='{$chart_id}' class='highcharts-light' style='width:100%;height:400px;'></div>"
       . $descriptor;
 
@@ -138,9 +138,9 @@ class TranscriptomicsOverviewClassChartHighchartsBlock extends BlockBase impleme
     },
     legend: {
       enabled: true,
-      align: 'center',
-      verticalAlign: 'bottom',
-      layout: 'horizontal',
+      align: 'right',
+      verticalAlign: 'middle',
+      layout: 'vertical',
       symbolRadius: 6,
     },
     exporting: {
