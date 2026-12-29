@@ -69,15 +69,18 @@ class TranscriptomicsOverviewModelSystemChartHighchartsBlock extends BlockBase i
     // 1. Count studies (one per row) per species. Variants are binned with
     //    their base species by taking the part before " - ", e.g.
     //    "D. rerio - WFIKKN1 Mutant" -> "D. rerio", "HBEC - Air" -> "HBEC".
+    //    GROUP BY uses the full expression, not an alias: MySQL column names
+    //    are case-insensitive, so an alias like "model_system" resolves to
+    //    the original Model_System column and the variants never combine.
     // -------------------------------------------------------------------------
     $sql = "SELECT
-        TRIM(SUBSTRING_INDEX(st.Model_System, ' - ', 1)) AS model_system,
+        TRIM(SUBSTRING_INDEX(st.Model_System, ' - ', 1)) AS species,
         COUNT(*) AS count
       FROM superfund_transcriptomics st
       WHERE st.Model_System IS NOT NULL
         AND TRIM(st.Model_System) != ''
         AND UPPER(TRIM(st.Model_System)) != 'NULL'
-      GROUP BY model_system
+      GROUP BY TRIM(SUBSTRING_INDEX(st.Model_System, ' - ', 1))
       ORDER BY count DESC";
 
     $rows = $this->database->query($sql)->fetchAll();
@@ -89,7 +92,7 @@ class TranscriptomicsOverviewModelSystemChartHighchartsBlock extends BlockBase i
     $categories = [];
     $values     = [];
     foreach ($rows as $row) {
-      $categories[] = (string) $row->model_system;
+      $categories[] = (string) $row->species;
       $values[]     = (int) $row->count;
     }
 
